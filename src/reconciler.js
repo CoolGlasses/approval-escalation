@@ -33,10 +33,14 @@ async function reconcileRepo({ github, store, repo, nowMs, log }) {
     return 0;
   }
   let seen = 0;
+  const listedIds = new Set();
   for (const run of runs) {
-    if (run.status === 'completed') {
+    listedIds.add(run.id);
+    if (run.status === 'completed' && run.conclusion !== 'action_required') {
       // A completed run holds no pending deployments; anything we
       // still track for it resolved (or was rejected) en route.
+      // (action_required is the exception: that conclusion can mean
+      // a deployment is still parked, so ask the API below.)
       store.closePendingForRun(repo.id, run.id, `run_${run.conclusion || 'completed'}`, now);
       continue;
     }
@@ -45,6 +49,33 @@ async function reconcileRepo({ github, store, repo, nowMs, log }) {
       seen += rows.length;
     } catch (err) {
       logger(`pending-deployments check failed for ${repo.fullName} run ${run.id}: ${err.message}`);
+    }
+  }
+  // listWorkflowRuns is status-filtered, so a tracked run that has
+  // finished (approved, rejected, cancelled) simply stops appearing.
+  // Ask GitHub about each such run directly: no pending deployments
+  // closes its rows as left_waiting, and a still-pending one (a
+  // status we did not list) refreshes instead of going stale. The
+  // synthetic run carries the row's own waitingSince as created_at,
+  // so a deployment without wait_timer_started_at keeps its age.
+  const tracked = new Map();
+  for (const row of store.listWaitingForRepo(repo.id)) {
+    if (!listedIds.has(row.runId) && !tracked.has(row.runId)) tracked.set(row.runId, row);
+  }
+  for (const row of tracked.values()) {
+    const run = {
+      id: row.runId,
+      html_url: row.runUrl || null,
+      name: row.workflowName || null,
+      head_branch: row.headBranch || null,
+      head_sha: row.headSha || null,
+      created_at: row.waitingSince,
+    };
+    try {
+      const { rows } = await reconcileRun({ github, store, repo, run, nowMs: now });
+      seen += rows.length;
+    } catch (err) {
+      logger(`pending-deployments check failed for ${repo.fullName} run ${row.runId}: ${err.message}`);
     }
   }
   return seen;
