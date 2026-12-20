@@ -1,10 +1,9 @@
-# Live-test policy for Deployment Approval Escalation's own repo
-# (2026-12-20). The thresholds are deliberately short so a real
-# waiting approval proves the hosted sweep in minutes instead of
-# hours. This repo has no production deployments; don't copy these
-# numbers. Defaults are remind 4h / escalate 24h / auto-reject off.
-remind_after_hours: 0
-escalate_after_hours: 0
+# Deployment Approval Escalation's own repo, on honest defaults.
+# On 2026-12-20 this file briefly carried 0-hour thresholds to prove
+# the hosted timer on a real waiting approval (see issue #1); the
+# proof exists, so the test numbers are gone.
+remind_after_hours: 4
+escalate_after_hours: 24
 escalation_mentions:
   - CoolGlasses
 digest_weekday: Monday

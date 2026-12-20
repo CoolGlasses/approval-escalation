@@ -9,20 +9,20 @@ is the cross-repo version nobody sells:
 
 - **Remind** the required reviewers when an approval has waited too long.
 - **Escalate** to a fallback team when it waits longer still.
-- **Auto-reject** at a configured expiry (opt-in), so dead runs stop hanging.
-- **Digest** the week: approvals that waited, the median wait, expiries.
+- **Digest** the week: approvals that waited and the median wait.
 
 Approvals themselves stay human. The app never approves anything.
 
 > **Hosted status, December 20, 2026:** the public app at
-> <https://github.com/apps/deployment-approval-escalation> records
-> pending approvals from webhooks, but the hosted sweep timer is not
-> scheduled yet, so timed reminders, escalations, and digests are not
-> being delivered by the hosted service today. A free Marketplace
-> listing was submitted December 15 and is still in review. This note
-> comes off when the timer is running and proven on a real waiting
-> approval. The sales page carries the same notice:
-> <https://approvals.scoutcreate.com/>
+> <https://github.com/apps/deployment-approval-escalation> runs its
+> timer every fifteen minutes, with a daily digest check. We proved it
+> that day on a real waiting approval in this repository: the scheduled
+> sweep opened the [tracking issue](https://github.com/CoolGlasses/approval-escalation/issues/1)
+> and posted the reminder, then the escalation, for
+> [run 50646143771](https://github.com/CoolGlasses/approval-escalation/actions/runs/50646143771).
+> Auto-reject isn't offered — GitHub refused it, as explained below. A
+> free Marketplace listing was submitted December 15 and is still in
+> review.
 
 ## How it works
 
@@ -46,8 +46,7 @@ Two halves share one JSON store:
 |------|---------|--------------|
 | Remind | 4h waiting | A comment on the repo's single tracking issue ("Deployment approvals waiting") @mentioning the pending reviewers for that run. One comment per run per tier — never a drip. |
 | Escalate | 24h waiting | A new comment on the same issue @mentioning the configured `escalation_mentions`. Subsumes a missed reminder. That list is empty by default, so without a policy file the comment mentions nobody. |
-| Auto-reject | off | Only when `auto_reject_after_hours` is set: the pending deployment is rejected via the pending-deployments review endpoint, the row is closed as `auto_rejected`, and the rejection is noted on the tracking issue. |
-| Digest | weekly | One digest issue per repo per ISO week, created once and updated in place: approvals that waited and resolved, median wait, auto-reject count, and what is still waiting. |
+| Digest | weekly | One digest issue per repo per ISO week, created once and updated in place: approvals that waited and resolved, median wait, and what is still waiting. |
 
 When a run leaves waiting — approved, rejected, or completed — its
 rows close out with the outcome recorded for the digest.
@@ -63,7 +62,6 @@ escalate_after_hours: 24       # default 24
 escalation_mentions:           # users and/or org/team slugs
   - acme/release-leads
   - alice
-auto_reject_after_hours: 48    # default: unset = off
 digest_weekday: Monday         # default Monday
 ```
 
@@ -79,13 +77,12 @@ uptime guarantee. See [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).
   Contents: read · Metadata: read. GitHub has no one-file Contents
   permission, but the code only fetches
   `.github/approval-escalation.yml`.
-  - ⚠️ Auto-reject is not proven for the hosted app. GitHub's docs
-    describe the pending-deployments **review** POST as an endpoint
-    required reviewers can use, and the registered app holds neither
-    Actions write nor Deployments write. The code path exists and is
-    unit-tested with a mocked client; a live test on a real waiting
-    deployment still has to settle whether GitHub will accept the
-    rejection from an app at all.
+  - Auto-reject isn't offered. We tested it on December 20, 2026
+    against a real waiting deployment, and GitHub refused the review
+    with `403 Resource not accessible by integration`: the app holds
+    Actions read, and it isn't a required reviewer. Don't set
+    `auto_reject_after_hours` in a policy file — the hosted app can't
+    act on it. Approvals and rejections both stay with your reviewers.
 - **Events:** `workflow_run`, `workflow_job` (installation
   bookkeeping rides the standard app events).
 - **Webhook URL:** the service serves `/webhooks`, `/setup`, and
