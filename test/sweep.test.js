@@ -51,8 +51,13 @@ function makeMockGithub({ configText } = {}) {
   return {
     calls,
     find: (m) => calls.filter((c) => c.method === m),
-    async listWorkflowRuns() { return []; }, // nothing new; seeded rows stand
-    async getPendingDeployments() { return []; },
+    async listWorkflowRuns() { return []; }, // status-filtered list has nothing new
+    // The reconciler checks tracked runs directly, so the seeded row
+    // must still be pending per the API or it (correctly) closes.
+    // No wait_timer_started_at: the row keeps its seeded age.
+    async getPendingDeployments() {
+      return [{ environment: { id: 7, name: 'production' }, reviewers: [{ type: 'User', reviewer: { id: 1, login: 'alice' } }] }];
+    },
     async getFileContent(inst, owner, repo, p) { return p === '.github/approval-escalation.yml' ? (configText || null) : null; },
     async listIssues() { return []; },
     async createIssue(inst, owner, repo, title, body) { calls.push({ method: 'createIssue', title, body }); return { number: 11 }; },
