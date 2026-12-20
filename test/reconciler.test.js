@@ -62,3 +62,31 @@ test('reconcileRepo: completed runs close their rows without an API call for pen
   await reconcileRepo({ github, store, repo: REPO, nowMs: NOW });
   assert.equal(store.getPending('42:9001:7').outcome, 'run_success');
 });
+
+test('reconcileRepo: tracked run missing from status-filtered list is checked directly and closed', async () => {
+  const store = tmpStore();
+  const checked = [];
+  const github = {
+    async listWorkflowRuns() { return []; }, // run finished, so it no longer lists
+    async getPendingDeployments(inst, owner, repo, runId) { checked.push(runId); return []; },
+  };
+  store.upsertPending({
+    key: '42:9001:7', repoId: 42, runId: 9001, environmentId: 7, environmentName: 'production',
+    waitingSince: '2026-11-13T07:00:00Z', state: 'waiting',
+  }, NOW);
+  await reconcileRepo({ github, store, repo: REPO, nowMs: NOW });
+  assert.deepEqual(checked, [9001]);
+  assert.equal(store.getPending('42:9001:7').state, 'closed');
+  assert.equal(store.getPending('42:9001:7').outcome, 'left_waiting');
+});
+
+test('reconcileRepo: action_required run still gets a pending check', async () => {
+  const store = tmpStore();
+  const github = {
+    async listWorkflowRuns() { return [{ ...RUN, status: 'completed', conclusion: 'action_required' }]; },
+    async getPendingDeployments() { return PENDING_FIXTURE; },
+  };
+  const seen = await reconcileRepo({ github, store, repo: REPO, nowMs: NOW });
+  assert.equal(seen, 1);
+  assert.equal(store.getPending('42:9001:7').state, 'waiting');
+});
