@@ -71,18 +71,28 @@ function makeGithubClient({ appId, privateKeyPem, fetchImpl, apiBase }) {
   }
 
   return {
-    // Recent workflow runs for a repo (newest first, GitHub's order).
+    // Runs that could still hold a pending deployment, newest first.
+    // Status-filtered on purpose: unfiltered, this paged a repo's
+    // ENTIRE run history on every 15-minute sweep, which would burn
+    // the installation's rate limit on any busy repo. A job parked on
+    // an environment approval leaves its run `waiting` (or
+    // `in_progress` while sibling jobs run, or completed with an
+    // `action_required` conclusion), so those three filters cover it.
+    // Runs that have since finished are not listed here; the
+    // reconciler checks runs it already tracks directly, so their
+    // rows still close out. GitHub caps status-filtered results at
+    // 1,000, and we stop at 10 pages per status regardless.
     async listWorkflowRuns(installationId, owner, repo) {
-      const out = [];
-      let page = 1;
-      for (;;) {
-        const data = await withToken(installationId, 'GET', `/repos/${owner}/${repo}/actions/runs?per_page=100&page=${page}`);
-        const runs = (data && data.workflow_runs) || [];
-        out.push(...runs);
-        if (runs.length < 100) break;
-        page++;
+      const byId = new Map();
+      for (const status of ['waiting', 'in_progress', 'action_required']) {
+        for (let page = 1; page <= 10; page++) {
+          const data = await withToken(installationId, 'GET', `/repos/${owner}/${repo}/actions/runs?status=${status}&per_page=100&page=${page}`);
+          const runs = (data && data.workflow_runs) || [];
+          for (const run of runs) if (!byId.has(run.id)) byId.set(run.id, run);
+          if (runs.length < 100) break;
+        }
       }
-      return out;
+      return [...byId.values()];
     },
 
     // The deployments a run is currently waiting on. GitHub returns a
