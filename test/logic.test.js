@@ -90,14 +90,30 @@ test('evaluatePending: escalation subsumes a missed reminder', () => {
   assert.deepEqual(at.map((a) => a.type), ['escalate']);
 });
 
-test('evaluatePending: auto-reject outranks escalation and honours null = off', () => {
-  const policy = { ...logic.DEFAULT_POLICY, auto_reject_after_hours: 48 };
-  const at = logic.evaluatePending(row({ waitingSince: new Date(NOW - 49 * H).toISOString() }), policy, NOW);
-  assert.deepEqual(at.map((a) => a.type), ['auto-reject']);
-  const justUnder = logic.evaluatePending(row({ waitingSince: new Date(NOW - (48 * H - 1000)).toISOString() }), policy, NOW);
-  assert.equal(justUnder[0].type, 'escalate');
-  const off = logic.evaluatePending(row({ waitingSince: new Date(NOW - 200 * H).toISOString(), escalated: true }), logic.DEFAULT_POLICY, NOW);
-  assert.deepEqual(off, []);
+test('evaluatePending: a set auto_reject_after_hours is ignored; remind and escalate still fire on schedule', () => {
+  // GitHub refused the review with 403 on 2026-12-20. The old code let
+  // this value outrank both tiers, so the failing reject swallowed
+  // every reminder and escalation. Whatever the policy says, the
+  // tiers must behave exactly as they do without the line.
+  for (const autoReject of [0, 1, 48]) {
+    const policy = { ...logic.DEFAULT_POLICY, auto_reject_after_hours: autoReject };
+    const remind = logic.evaluatePending(row({ waitingSince: new Date(NOW - 5 * H).toISOString() }), policy, NOW);
+    assert.deepEqual(remind.map((a) => a.type), ['remind'], `auto_reject=${autoReject} must not swallow the reminder`);
+    const escalate = logic.evaluatePending(row({ waitingSince: new Date(NOW - 49 * H).toISOString(), reminded: true }), policy, NOW);
+    assert.deepEqual(escalate.map((a) => a.type), ['escalate'], `auto_reject=${autoReject} must not swallow the escalation`);
+    const done = logic.evaluatePending(row({ waitingSince: new Date(NOW - 200 * H).toISOString(), reminded: true, escalated: true }), policy, NOW);
+    assert.deepEqual(done, [], 'no reject tier exists after escalation');
+  }
+});
+
+test('buildTrackingIssueBody: warns once when the policy sets auto_reject_after_hours', () => {
+  const body = logic.buildTrackingIssueBody('acme/widgets', [row()], NOW, { ...logic.DEFAULT_POLICY, auto_reject_after_hours: 48 });
+  assert.match(body, /ignores it/);
+  assert.match(body, /403 Resource not accessible by integration/);
+  assert.match(body, /Reminders and escalations run on their normal schedule/);
+  assert.equal(body.split('auto_reject_after_hours').length - 1, 1);
+  const clean = logic.buildTrackingIssueBody('acme/widgets', [row()], NOW, logic.DEFAULT_POLICY);
+  assert.doesNotMatch(clean, /auto_reject/);
 });
 
 test('evaluatePending: closed rows never fire', () => {
@@ -139,7 +155,7 @@ test('commentBody: remind @mentions reviewers, escalate @mentions the fallback l
   assert.match(esc, /@bob/);
 });
 
-test('buildDigestMarkdown: median wait and expiry count', () => {
+test('buildDigestMarkdown: median wait, and no expiry count', () => {
   const outcomes = [2, 4, 10].map((h, i) => ({
     repoId: 42, runId: 100 + i, environmentName: 'production',
     waitingSince: new Date(NOW - h * H).toISOString(),
@@ -147,7 +163,7 @@ test('buildDigestMarkdown: median wait and expiry count', () => {
   }));
   const md = logic.buildDigestMarkdown('acme/widgets', { pending: [], outcomes }, NOW);
   assert.match(md, /Median wait: \*\*4h\*\*/);
-  assert.match(md, /Auto-rejected at expiry: \*\*1\*\*/);
+  assert.doesNotMatch(md, /Auto-rejected at expiry/);
   assert.match(md, /Approvals that waited and resolved: \*\*3\*\*/);
 });
 

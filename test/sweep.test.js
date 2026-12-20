@@ -101,22 +101,30 @@ test('sweep: 25h-old reminded row escalates to the configured mentions', async (
   assert.equal(store.getPending('42:9001:7').escalated, true);
 });
 
-test('sweep: auto-reject fires only when configured, and closes the row', async () => {
+test('sweep: a copied auto_reject_after_hours cannot silence remind or escalate, and never calls the review endpoint', async () => {
   clearPolicyCache();
   const store = tmpStore();
   seedRepo(store);
-  seedRow(store, 49, { reminded: true, escalated: true });
-  const github = makeMockGithub({ configText: 'auto_reject_after_hours: 48\n' });
-  const acted = await runSweep({ github, store, nowMs: NOW, log: () => {} });
-  assert.equal(acted, 1);
-  const reviews = github.find('reviewPendingDeployments');
-  assert.equal(reviews.length, 1);
-  assert.deepEqual(reviews[0].opts.environmentIds, [7]);
-  assert.equal(reviews[0].opts.state, 'rejected');
-  const row = store.getPending('42:9001:7');
-  assert.equal(row.state, 'closed');
-  assert.equal(row.outcome, 'auto_rejected');
-  assert.equal(row.expired, true);
+  // auto_reject at 1h would have preempted both tiers in the old code.
+  seedRow(store, 5);
+  const github = makeMockGithub({ configText: 'auto_reject_after_hours: 1\nescalation_mentions:\n  - acme/release-leads\n' });
+  const logs = [];
+  assert.equal(await runSweep({ github, store, nowMs: NOW, log: (m) => logs.push(m) }), 1);
+  assert.equal(store.getPending('42:9001:7').reminded, true);
+  assert.match(github.find('createComment')[0].body, /Approval reminder/);
+  // The tracking issue the customer actually sees carries the warning.
+  const issueBody = github.find('createIssue')[0].body;
+  assert.match(issueBody, /ignores it/);
+  assert.equal(logs.filter((m) => /auto_reject_after_hours/.test(m)).length, 1, 'logged once per repo, not per row');
+
+  // Twenty hours later the escalation fires on schedule too.
+  assert.equal(await runSweep({ github, store, nowMs: NOW + 20 * H, log: () => {} }), 1);
+  assert.equal(store.getPending('42:9001:7').escalated, true);
+  assert.match(github.find('createComment')[1].body, /Approval escalation/);
+  // And at no age does the sweep try the review GitHub refused.
+  assert.equal(await runSweep({ github, store, nowMs: NOW + 500 * H, log: () => {} }), 0);
+  assert.deepEqual(github.find('reviewPendingDeployments'), []);
+  assert.equal(store.getPending('42:9001:7').state, 'waiting');
 });
 
 test('digest: created once per ISO week, then updated in place; weekday honoured', async () => {

@@ -81,8 +81,11 @@ uptime guarantee. See [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).
     against a real waiting deployment, and GitHub refused the review
     with `403 Resource not accessible by integration`: the app holds
     Actions read, and it isn't a required reviewer. Don't set
-    `auto_reject_after_hours` in a policy file — the hosted app can't
-    act on it. Approvals and rejections both stay with your reviewers.
+    `auto_reject_after_hours` in a policy file. If you copied one from
+    an old example, the app ignores that line entirely — reminders and
+    escalations still run on schedule, and your tracking issue carries
+    a note saying so. Approvals and rejections both stay with your
+    reviewers.
 - **Events:** `workflow_run`, `workflow_job` (installation
   bookkeeping rides the standard app events).
 - **Webhook URL:** the service serves `/webhooks`, `/setup`, and

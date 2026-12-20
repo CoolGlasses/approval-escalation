@@ -5,7 +5,7 @@
  *   node src/sweep.js          — the timer wheel: reconcile every
  *     installed repo against the API (catch missed webhooks, close
  *     resolved rows), then evaluate every waiting row against its
- *     repo's policy and execute remind / escalate / auto-reject.
+ *     repo's policy and execute remind / escalate.
  *   node src/sweep.js digest   — one digest issue per repo per ISO
  *     week: created on first run of the week, updated (not
  *     duplicated) on later runs, Janitor-style.
@@ -23,6 +23,11 @@ async function evaluateRepo({ github, store, repo, nowMs, log }) {
   const logger = log || (() => {});
   const now = nowMs || Date.now();
   const policy = await loadPolicy({ github, repo, nowMs: now });
+  if (policy.auto_reject_after_hours !== null) {
+    // Once per repo per sweep, not once per row. The customer sees the
+    // same warning on their tracking issue; this is the operator's copy.
+    logger(`note: ${repo.fullName} sets auto_reject_after_hours; ignoring it (GitHub refused the review with 403) and running remind/escalate normally`);
+  }
   let acted = 0;
   for (const row of store.listWaitingForRepo(repo.id)) {
     const decisions = logic.evaluatePending(row, policy, now);

@@ -1,9 +1,10 @@
 # Deployment Approval Escalation — Privacy Policy
 
-_Last updated: November 15, 2026_
+_Last updated: December 20, 2026_
 
-Deployment Approval Escalation is a GitHub App that reminds, escalates,
-and optionally expires pending deployment approvals. This policy
+Deployment Approval Escalation is a GitHub App that reminds and
+escalates pending deployment approvals. It doesn't approve or reject
+them. This policy
 describes exactly what it handles.
 
 ## What the App receives
@@ -36,8 +37,8 @@ events and the GitHub API, the App processes:
 
 Metadata is used for one purpose: tracking how long each pending
 deployment has been waiting so the App can remind reviewers, escalate
-to the configured fallback mentions, optionally auto-reject at a
-configured expiry, and publish a weekly digest issue in the
+to the configured fallback mentions, and publish a weekly digest
+issue in the
 repository itself.
 
 ## Retention and deletion

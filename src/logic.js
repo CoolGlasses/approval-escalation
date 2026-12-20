@@ -26,7 +26,10 @@ const DEFAULT_POLICY = {
   remind_after_hours: 4,
   escalate_after_hours: 24,
   escalation_mentions: [],
-  auto_reject_after_hours: null, // null = off
+  // Parsed only so the tracking issue can warn about it. GitHub refused
+  // the review with 403 on 2026-12-20 (Actions read, not a required
+  // reviewer), so no tier decision may ever use this value.
+  auto_reject_after_hours: null,
   digest_weekday: 1, // Monday (JS getDay() numbering: 0=Sun..6=Sat)
 };
 
@@ -197,9 +200,15 @@ function ageHours(row, nowMs) {
 
 /*
  * Decide what (if anything) to do about one waiting row right now.
- * At most one action per evaluation: auto-reject outranks escalation,
- * which outranks (and subsumes) a reminder. Boundaries are inclusive:
- * a row exactly at the threshold fires.
+ * At most one action per evaluation: escalation outranks (and
+ * subsumes) a reminder. Boundaries are inclusive: a row exactly at
+ * the threshold fires.
+ *
+ * auto_reject_after_hours is deliberately ignored here. It used to
+ * outrank both tiers, and the reject GitHub won't let this app make
+ * failed silently every sweep -- a customer who copied an old example
+ * would have gotten exactly the silence this product exists to
+ * prevent. The tracking issue carries the warning instead.
  */
 function evaluatePending(row, policyInput, nowMs) {
   if (!row || row.state !== 'waiting') return [];
@@ -207,9 +216,6 @@ function evaluatePending(row, policyInput, nowMs) {
   const age = ageHours(row, nowMs);
   const base = { runId: row.runId, environmentName: row.environmentName, ageHours: age };
 
-  if (policy.auto_reject_after_hours !== null && !row.expired && age >= policy.auto_reject_after_hours) {
-    return [{ type: 'auto-reject', tier: 'expire', ...base }];
-  }
   if (!row.escalated && age >= policy.escalate_after_hours) {
     return [{ type: 'escalate', tier: 'escalate', ...base }];
   }
@@ -255,7 +261,7 @@ function rowLine(row, nowMs) {
   return `- **${row.environmentName}** — ${runRef}${wf} · waiting ${age} · reviewers: ${who}`;
 }
 
-function buildTrackingIssueBody(repoFullName, rows, nowMs) {
+function buildTrackingIssueBody(repoFullName, rows, nowMs, policyInput) {
   const waiting = (rows || []).filter((r) => r.state === 'waiting')
     .sort((a, b) => Date.parse(a.waitingSince) - Date.parse(b.waitingSince));
   const lines = [
@@ -264,6 +270,12 @@ function buildTrackingIssueBody(repoFullName, rows, nowMs) {
     'This issue is maintained by Deployment Approval Escalation: reminders and escalations land as comments here, one per run per tier. Approve or reject from the run itself — this issue is the waiting room, not the door.',
     '',
   ];
+  if (normalizePolicy(policyInput).auto_reject_after_hours !== null) {
+    lines.push(
+      "> **Note:** this repository's policy sets `auto_reject_after_hours`, and the app ignores it. GitHub refused the review with `403 Resource not accessible by integration` when we tested it on December 20, 2026 — the app holds Actions read and isn't a required reviewer, so it can't reject a deployment. Reminders and escalations run on their normal schedule regardless. You can delete that line from `.github/approval-escalation.yml`.",
+      '',
+    );
+  }
   if (!waiting.length) lines.push('_Nothing is waiting right now._');
   else for (const row of waiting) lines.push(rowLine(row, nowMs));
   return lines.join('\n');
@@ -279,9 +291,6 @@ function commentBody(kind, row, policyInput, nowMs) {
   if (kind === 'escalate') {
     const mentions = escalationMentions(policyInput).join(' ');
     return `🚨 **Approval escalation:** the **${row.environmentName}** deployment for ${runRef} has been waiting ${age} — past the escalation threshold.${mentions ? `\n\n${mentions} — this one needs a decision.` : ''}`;
-  }
-  if (kind === 'expire') {
-    return `⛔ **Auto-rejected:** the **${row.environmentName}** deployment for ${runRef} waited ${age}, past this repository's configured expiry. It has been rejected so the run stops hanging. Re-run the workflow to deploy.`;
   }
   return `Deployment Approval Escalation: ${kind} for ${runRef}.`;
 }
@@ -313,7 +322,6 @@ function buildDigestMarkdown(repoFullName, { pending, outcomes }, nowMs) {
   const waits = recent
     .map((o) => (Date.parse(o.closedAt) - Date.parse(o.waitingSince)) / HOUR)
     .filter((h) => Number.isFinite(h) && h >= 0);
-  const expiries = recent.filter((o) => o.outcome === 'auto_rejected').length;
   const med = median(waits);
   const waiting = (pending || []).filter((r) => r.state === 'waiting')
     .sort((a, b) => Date.parse(a.waitingSince) - Date.parse(b.waitingSince));
@@ -325,7 +333,6 @@ function buildDigestMarkdown(repoFullName, { pending, outcomes }, nowMs) {
     '',
     `- Approvals that waited and resolved: **${recent.length}**`,
     `- Median wait: **${med === null ? 'n/a' : formatAge(med)}**`,
-    `- Auto-rejected at expiry: **${expiries}**`,
     `- Still waiting now: **${waiting.length}**`,
   ];
   if (waiting.length) {

@@ -14,7 +14,7 @@
  *    the moment the job leaves waiting).
  *  - installation: bookkeeping.
  *
- * Timers (remind / escalate / auto-reject) live in the sweep
+ * Timers (remind / escalate) live in the sweep
  * (src/sweep.js); this server keeps the tracked state fresh.
  */
 const http = require('http');

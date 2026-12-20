@@ -104,8 +104,9 @@ function makeGithubClient({ appId, privateKeyPem, fetchImpl, apiBase }) {
       return (data && data.pending_deployments) || [];
     },
 
-    // Approve or reject pending deployments for a run. We only ever
-    // send state:"rejected" (auto-reject); approvals stay human.
+    // Kept only for the Dec 20 probe that proved GitHub refuses this
+    // app's review with 403. No product code calls it; approvals and
+    // rejections both stay human.
     async reviewPendingDeployments(installationId, owner, repo, runId, { environmentIds, state, comment }) {
       return withToken(installationId, 'POST', `/repos/${owner}/${repo}/actions/runs/${runId}/pending_deployments`, {
         environment_ids: environmentIds,
