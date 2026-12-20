@@ -14,6 +14,16 @@ is the cross-repo version nobody sells:
 
 Approvals themselves stay human. The app never approves anything.
 
+> **Hosted status, December 20, 2026:** the public app at
+> <https://github.com/apps/deployment-approval-escalation> records
+> pending approvals from webhooks, but the hosted sweep timer is not
+> scheduled yet, so timed reminders, escalations, and digests are not
+> being delivered by the hosted service today. A free Marketplace
+> listing was submitted December 15 and is still in review. This note
+> comes off when the timer is running and proven on a real waiting
+> approval. The sales page carries the same notice:
+> <https://approvals.scoutcreate.com/>
+
 ## How it works
 
 Two halves share one JSON store:
@@ -35,7 +45,7 @@ Two halves share one JSON store:
 | Tier | Default | What happens |
 |------|---------|--------------|
 | Remind | 4h waiting | A comment on the repo's single tracking issue ("Deployment approvals waiting") @mentioning the pending reviewers for that run. One comment per run per tier — never a drip. |
-| Escalate | 24h waiting | A new comment on the same issue @mentioning the configured `escalation_mentions`. Subsumes a missed reminder. |
+| Escalate | 24h waiting | A new comment on the same issue @mentioning the configured `escalation_mentions`. Subsumes a missed reminder. That list is empty by default, so without a policy file the comment mentions nobody. |
 | Auto-reject | off | Only when `auto_reject_after_hours` is set: the pending deployment is rejected via the pending-deployments review endpoint, the row is closed as `auto_rejected`, and the rejection is noted on the tracking issue. |
 | Digest | weekly | One digest issue per repo per ISO week, created once and updated in place: approvals that waited and resolved, median wait, auto-reject count, and what is still waiting. |
 
@@ -57,46 +67,58 @@ auto_reject_after_hours: 48    # default: unset = off
 digest_weekday: Monday         # default Monday
 ```
 
-## GitHub App registration (future, gated step)
+## The hosted GitHub App
 
-- **Permissions:** Actions: read · Issues: write · Contents: read ·
-  Metadata: read.
-  - ⚠️ One caveat to verify at registration: GitHub's fine-grained
-    permission documentation describes the pending-deployments
-    **review** POST as requiring Actions **write**. If that holds for
-    GitHub App installation tokens, enabling `auto_reject_after_hours`
-    needs Actions upgraded to read & write; reminders, escalation,
-    reconciliation, and digests are read-only on Actions. The live
-    smoke test must settle this before auto-reject is advertised.
+The app is registered and public:
+<https://github.com/apps/deployment-approval-escalation>. ScoutCreate
+runs the hosted service; support is manual, by email to
+coacha810@gmail.com or through this repository's issues, with no
+uptime guarantee. See [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).
+
+- **Permissions (as registered):** Actions: read · Issues: write ·
+  Contents: read · Metadata: read. GitHub has no one-file Contents
+  permission, but the code only fetches
+  `.github/approval-escalation.yml`.
+  - ⚠️ Auto-reject is not proven for the hosted app. GitHub's docs
+    describe the pending-deployments **review** POST as an endpoint
+    required reviewers can use, and the registered app holds neither
+    Actions write nor Deployments write. The code path exists and is
+    unit-tested with a mocked client; a live test on a real waiting
+    deployment still has to settle whether GitHub will accept the
+    rejection from an app at all.
 - **Events:** `workflow_run`, `workflow_job` (installation
   bookkeeping rides the standard app events).
-- **Webhook URL:** `https://<host>/approval-escalation/webhooks`
-  (reverse proxy strips the prefix; the service itself serves
-  `/webhooks` and `/health`).
+- **Webhook URL:** the service serves `/webhooks`, `/setup`, and
+  `/health` at its root.
 
 ## Deployment notes
 
-Zero-dependency Node ≥ 18; co-locates on the existing droplet next to
-SameTree / QueueLite / the Janitor:
+Zero-dependency Node ≥ 18. If you self-host it, the webhook server
+alone is not the product — the sweep is the timer, and nothing reminds
+anyone until both cron lines below are actually installed:
 
 ```bash
 cp .env.example .env   # APP_ID, PRIVATE_KEY_PATH, WEBHOOK_SECRET, PORT=8933
 npm start              # webhook server on :8933
 ```
 
-Reverse proxy: route `/approval-escalation/` → `127.0.0.1:8933`,
-prefix stripped. Cron:
+Put the server behind HTTPS however you normally would, and give the
+sweep the same environment the server gets (`APP_ID`,
+`PRIVATE_KEY_PATH`, and the store path if you overrode it). Cron:
 
 ```cron
 */15 * * * *  cd /opt/approval-escalation && node src/sweep.js
-30 7 * * 1    cd /opt/approval-escalation && node src/sweep.js digest
+30 7 * * *    cd /opt/approval-escalation && node src/sweep.js digest
 ```
+
+The digest line runs daily on purpose: the sweep checks each repo's
+`digest_weekday` itself, so a Monday-only cron line would silently
+ignore any repo that chose another day.
 
 State lives in `data/store.json` (override with
 `APPROVAL_ESCALATION_STORE`). The server and the sweep share it
 safely: every mutation is a lockfile-held transaction that reloads
-from disk and writes back atomically — the discipline SameTree's
-commit 7d982cc established after its store race.
+from disk and writes back atomically.
 
 ## Development
 
@@ -108,4 +130,4 @@ npm test   # node --test; policy engine, store race regression,
 
 ## License
 
-MIT
+No license file has been added to this repository yet.

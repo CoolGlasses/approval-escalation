@@ -1,4 +1,6 @@
-# Marketplace listing copy — Deployment Approval Escalation (DRAFT)
+# Marketplace listing copy — Deployment Approval Escalation
+
+Submitted December 15, 2026 and still in review as of December 20; the listing is not published yet. Note before any resubmission: the auto-reject line below is not proven for the hosted app (see the README), and the hosted sweep timer has to be running before this copy describes a live service.
 
 - Name: Deployment Approval Escalation
 - Short description (no trailing punctuation): "Reminders, escalation, and expiry for GitHub deployment approvals that wait in silence"
@@ -10,8 +12,8 @@
     decide at submission; do not list under CI just for traffic.
 - Secondary category: Continuous integration
 - Support URL: https://github.com/CoolGlasses/approval-escalation
-- Privacy policy URL: https://github.com/CoolGlasses/approval-escalation/blob/main/PRIVACY.md
-- Terms URL: https://github.com/CoolGlasses/approval-escalation/blob/main/TERMS.md
+- Privacy policy URL: https://github.com/CoolGlasses/approval-escalation/blob/master/PRIVACY.md
+- Terms URL: https://github.com/CoolGlasses/approval-escalation/blob/master/TERMS.md
 - Contact email (all leads): coacha810@gmail.com
 - Free plan: "Free" — $0. Description: "Approval reminders,
   escalation, optional auto-reject, and a weekly digest for pending
