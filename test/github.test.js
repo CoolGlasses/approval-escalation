@@ -59,3 +59,28 @@ test('github client: token exchange, pending-deployments GET, review POST body',
   // Token was exchanged once and cached for the second call.
   assert.equal(requests.filter((r) => r.url.includes('/access_tokens')).length, 1);
 });
+
+test('listWorkflowRuns: status-filtered, page-capped, deduped — never full history', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const urls = [];
+  async function fetchImpl(url, opts) {
+    urls.push(url);
+    if (url.endsWith('/app/installations/555/access_tokens')) {
+      return jsonResponse(201, { token: 'inst-token', expires_at: new Date(Date.now() + 3_600_000).toISOString() });
+    }
+    // waiting: always a full page (would page forever unfiltered);
+    // other statuses: one run that duplicates a waiting run.
+    if (url.includes('status=waiting')) {
+      const page = Number(new URL(url).searchParams.get('page'));
+      return jsonResponse(200, { workflow_runs: Array.from({ length: 100 }, (_, i) => ({ id: page * 1000 + i, status: 'waiting' })) });
+    }
+    return jsonResponse(200, { workflow_runs: [{ id: 1000, status: 'in_progress' }] });
+  }
+  const github = makeGithubClient({ appId: 999, privateKeyPem: pem, fetchImpl });
+  const runs = await github.listWorkflowRuns(555, 'acme', 'widgets');
+  const runUrls = urls.filter((u) => u.includes('/actions/runs?'));
+  assert.ok(runUrls.every((u) => /status=(waiting|in_progress|action_required)/.test(u)), 'every query is status-filtered');
+  assert.equal(runUrls.filter((u) => u.includes('status=waiting')).length, 10); // cap, not forever
+  assert.equal(runs.length, 1000); // duplicate id 1000 deduped
+});
