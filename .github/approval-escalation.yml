@@ -4,7 +4,7 @@
 # hours. This repo has no production deployments; don't copy these
 # numbers. Defaults are remind 4h / escalate 24h / auto-reject off.
 remind_after_hours: 0
-escalate_after_hours: 24
+escalate_after_hours: 0
 escalation_mentions:
   - CoolGlasses
 digest_weekday: Monday
