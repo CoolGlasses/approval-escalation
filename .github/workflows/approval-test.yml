@@ -1,0 +1,57 @@
+name: Approval test
+# Live test for Deployment Approval Escalation itself (2026-12-20):
+# the deploy job parks on the approval-test environment's required
+# reviewer, and the hosted sweep should post a reminder comment on
+# the tracking issue. The setup job first checks whether the
+# environment already has a required-reviewer rule and, if not,
+# tries to create it with the workflow token -- GitHub documents that
+# endpoint as needing Administration write, which GITHUB_TOKEN may
+# not offer, so this run also records that answer either way.
+# Trigger a fresh run by dispatching it or by changing
+# .github/approval-test-trigger.txt.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/approval-test-trigger.txt"
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+      deployments: write
+    steps:
+      - name: Ensure approval-test has a required reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/environments/approval-test"
+          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          echo "== GET environment =="
+          code=$(curl -s -o env.json -w '%{http_code}' "${auth[@]}" "$api")
+          echo "HTTP $code"; cat env.json; echo
+          if grep -q required_reviewers env.json; then
+            echo "Environment already has required reviewers; leaving it alone."
+            exit 0
+          fi
+          echo "== PUT environment with required reviewer CoolGlasses (45015258) =="
+          code=$(curl -s -o put.json -w '%{http_code}' -X PUT "${auth[@]}" "$api" \
+            -d '{"wait_timer":0,"prevent_self_review":false,"reviewers":[{"type":"User","id":45015258}],"deployment_branch_policy":null}')
+          echo "HTTP $code"; cat put.json; echo
+          if [ "$code" != "200" ]; then
+            echo "The workflow token could not configure the environment (HTTP $code above)."
+            echo "A repo admin needs to add the required reviewer once, in"
+            echo "Settings > Environments > approval-test, then re-run this workflow."
+            exit 1
+          fi
+          grep -q required_reviewers put.json || { echo "PUT returned 200 but no required_reviewers rule."; exit 1; }
+  deploy:
+    needs: setup
+    runs-on: ubuntu-latest
+    environment: approval-test
+    steps:
+      - run: echo "approval-test deployment approved and ran"
